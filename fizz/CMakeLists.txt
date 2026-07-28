@@ -1,7 +1,11 @@
 #  Copyright (c) 2018, Facebook, Inc.
 #  All rights reserved.
 
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.16)
+
+if(POLICY CMP0167)
+  cmake_policy(SET CMP0167 NEW)
+endif()
 
 if (NOT DEFINED PACKAGE_VERSION)
   set(PACKAGE_VERSION "1.0.0")
@@ -37,10 +41,6 @@ set(CMAKE_MODULE_PATH
 include(FBBuildOptions)
 fb_activate_static_library_option()
 
-# When installing Folly & Fizz in a non-default prefix, this will let
-# projects linking against libfizz.so to find libfolly.so automatically.
-SET(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
@@ -52,6 +52,18 @@ set(BIN_INSTALL_DIR bin CACHE STRING
     "The subdirectory where binaries should be installed")
 set(CMAKE_INSTALL_DIR lib/cmake/fizz CACHE STRING
     "The subdirectory where CMake package config files should be installed")
+
+if(APPLE)
+  # Keep installed binaries and dylibs relocatable.  Importing every link
+  # directory leaks build/staging prefixes into LC_RPATH, and can select a
+  # second Folly installation at runtime.
+  set(CMAKE_INSTALL_RPATH "@loader_path/../${LIB_INSTALL_DIR}")
+  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
+else()
+  # When Folly and Fizz use a non-default prefix, preserve the dependency
+  # library directory for ELF consumers.
+  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
 
 # If folly is being built from source (FetchContent), skip find_package
 if (NOT DEFINED folly_SOURCE_DIR)
@@ -117,8 +129,8 @@ if(TARGET event)
   list(APPEND FIZZ_SHINY_DEPENDENCIES event)
 else()
   find_package(Libevent MODULE REQUIRED)
-  list(APPEND FIZZ_LINK_LIBRARIES ${LIBEVENT_LIB})
-  list(APPEND FIZZ_INCLUDE_DIRECTORIES ${LIBEVENT_INCLUDE_DIR})
+  list(APPEND FIZZ_LINK_LIBRARIES ${LIBEVENT_LIBRARIES})
+  list(APPEND FIZZ_INCLUDE_DIRECTORIES ${LIBEVENT_INCLUDE_DIRS})
 endif()
 
 find_package(liboqs 0.11.0 CONFIG)
@@ -206,6 +218,27 @@ add_library(fizz
   ${FIZZ_LIBRARY_SOURCES}
 )
 add_library(fizz::fizz ALIAS fizz)
+
+if(NOT FOLLY_DEPENDENCY_PROVIDER_MODULE AND FOLLY_CMAKE_DIR)
+  set(
+    FOLLY_DEPENDENCY_PROVIDER_MODULE
+    "${FOLLY_CMAKE_DIR}/MetaDependencyProvider.cmake")
+endif()
+if(NOT EXISTS "${FOLLY_DEPENDENCY_PROVIDER_MODULE}")
+  message(FATAL_ERROR
+    "Folly's MetaDependencyProvider.cmake is required. Reinstall Folly from "
+    "a revision that exports FOLLY_DEPENDENCY_PROVIDER_MODULE.")
+endif()
+include("${FOLLY_DEPENDENCY_PROVIDER_MODULE}")
+set(_fizz_meta_dependency_targets Folly::folly fizz::fizz)
+if(TARGET Jemalloc::jemalloc)
+  list(PREPEND _fizz_meta_dependency_targets Jemalloc::jemalloc)
+endif()
+meta_validate_dependency_provider(
+  PACKAGE Fizz
+  ANCHOR_TARGET Folly::folly
+  TARGETS ${_fizz_meta_dependency_targets}
+)
 
 if (BUILD_SHARED_LIBS)
   set_target_properties(fizz

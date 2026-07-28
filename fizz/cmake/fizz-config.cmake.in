@@ -60,6 +60,29 @@ if(NOT TARGET fizz::fizz)
   include("${FIZZ_CMAKE_DIR}/fizz-targets.cmake")
 endif()
 
+# Imported targets are treated as SYSTEM by default.  Keep this package's
+# headers ahead of umbrella include trees such as Homebrew's /opt/homebrew/include
+# so consumers cannot compile against one Fizz revision and link another.
+foreach(_fizz_imported_target fizz::fizz fizz::fizz_test_support)
+  if(TARGET "${_fizz_imported_target}")
+    set_property(
+      TARGET "${_fizz_imported_target}" PROPERTY IMPORTED_NO_SYSTEM TRUE)
+    set_property(TARGET "${_fizz_imported_target}" PROPERTY SYSTEM FALSE)
+  endif()
+endforeach()
+unset(_fizz_imported_target)
+
+include("${FOLLY_DEPENDENCY_PROVIDER_MODULE}")
+set(_fizz_meta_dependency_targets Folly::folly fizz::fizz)
+if(TARGET Jemalloc::jemalloc)
+  list(PREPEND _fizz_meta_dependency_targets Jemalloc::jemalloc)
+endif()
+meta_validate_dependency_provider(
+  PACKAGE Fizz
+  ANCHOR_TARGET fizz::fizz
+  TARGETS ${_fizz_meta_dependency_targets}
+)
+
 set(FIZZ_LIBRARIES fizz::fizz)
 
 if (NOT fizz_FIND_QUIETLY)
