@@ -23,24 +23,44 @@ set_and_check(FIZZ_CMAKE_DIR "@PACKAGE_CMAKE_INSTALL_DIR@")
 set(FIZZ_HAVE_OQS "@FIZZ_HAVE_OQS@")
 set(FIZZ_HAVE_LIBAEGIS "@FIZZ_HAVE_LIBAEGIS@")
 set(FIZZ_HAVE_SODIUM "@FIZZ_HAVE_SODIUM@")
+set(FIZZ_LOGGING_BACKEND "@FIZZ_LOGGING_BACKEND@")
 
-if (NOT TARGET fizz::fizz)
+include(CMakeFindDependencyMacro)
+
+find_dependency(folly CONFIG)
+find_dependency(OpenSSL)
+find_dependency(Threads)
+find_dependency(ZLIB)
+
+set(_fizz_saved_cmake_module_path "${CMAKE_MODULE_PATH}")
+set(CMAKE_MODULE_PATH "${FIZZ_CMAKE_DIR}" ${CMAKE_MODULE_PATH})
+find_dependency(Sodium MODULE)
+find_dependency(Zstd MODULE)
+set(CMAKE_MODULE_PATH "${_fizz_saved_cmake_module_path}")
+unset(_fizz_saved_cmake_module_path)
+
+if(NOT TARGET Zstd::Zstd)
+  add_library(Zstd::Zstd UNKNOWN IMPORTED)
+  set_target_properties(Zstd::Zstd PROPERTIES
+    IMPORTED_LOCATION "${ZSTD_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ZSTD_INCLUDE_DIR}")
+endif()
+
+if(FIZZ_LOGGING_BACKEND STREQUAL "GLOG" AND NOT TARGET glog::glog)
+  find_dependency(Glog CONFIG)
+endif()
+if(FIZZ_HAVE_OQS)
+  find_dependency(liboqs CONFIG)
+endif()
+if(FIZZ_HAVE_LIBAEGIS)
+  find_dependency(aegis CONFIG)
+endif()
+
+if(NOT TARGET fizz::fizz)
   include("${FIZZ_CMAKE_DIR}/fizz-targets.cmake")
 endif()
 
 set(FIZZ_LIBRARIES fizz::fizz)
-
-include(CMakeFindDependencyMacro)
-
-find_dependency(Sodium)
-find_dependency(folly CONFIG)
-find_dependency(ZLIB)
-if(FIZZ_HAVE_OQS)
-    find_dependency(liboqs CONFIG)
-endif()
-if(FIZZ_HAVE_LIBAEGIS)
-    find_dependency(aegis CONFIG)
-endif()
 
 if (NOT fizz_FIND_QUIETLY)
   message(STATUS "Found fizz: ${PACKAGE_PREFIX_DIR}")

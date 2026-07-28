@@ -70,6 +70,12 @@ if(FIZZ_LOGGING_BACKEND STREQUAL "GLOG")
 endif()
 find_package(Threads REQUIRED)
 find_package(Zstd REQUIRED)
+if(NOT TARGET Zstd::Zstd)
+  add_library(Zstd::Zstd UNKNOWN IMPORTED)
+  set_target_properties(Zstd::Zstd PROPERTIES
+    IMPORTED_LOCATION "${ZSTD_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${ZSTD_INCLUDE_DIR}")
+endif()
 if (UNIX AND NOT APPLE)
   find_package(Librt)
 endif()
@@ -214,10 +220,6 @@ target_include_directories(
     $<BUILD_INTERFACE:${FIZZ_BASE_DIR}>
     $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated>
     $<INSTALL_INTERFACE:${INCLUDE_INSTALL_DIR}>
-    ${FOLLY_INCLUDE_DIR}
-    ${OPENSSL_INCLUDE_DIR}
-    ${sodium_INCLUDE_DIR}
-    ${ZSTD_INCLUDE_DIR}
   PRIVATE
     ${FIZZ_INCLUDE_DIRECTORIES}
 )
@@ -267,11 +269,12 @@ target_link_libraries(fizz
     Folly::folly_format
     Folly::folly_portability_unistd
     Folly::folly_detail_base64_detail_base64_api
-    ${OPENSSL_LIBRARIES}
+    OpenSSL::SSL
+    OpenSSL::Crypto
     sodium
     Threads::Threads
     ZLIB::ZLIB
-    ${ZSTD_LIBRARY}
+    Zstd::Zstd
   PRIVATE
     ${GFLAGS_LIBRARIES}
     ${FIZZ_LINK_LIBRARIES}
@@ -284,7 +287,7 @@ target_link_libraries(fizz
 if(FIZZ_LOGGING_BACKEND STREQUAL "XLOG")
   target_link_libraries(fizz PUBLIC Folly::folly_logging_logging)
 elseif(FIZZ_LOGGING_BACKEND STREQUAL "GLOG")
-  target_link_libraries(fizz PRIVATE ${GLOG_LIBRARIES})
+  target_link_libraries(fizz PRIVATE glog::glog)
 endif()
 
 if (liboqs_FOUND)
@@ -322,6 +325,21 @@ endforeach()
 
 # Install CMake package configuration files for fizz
 include(CMakePackageConfigHelpers)
+set(FIZZ_PACKAGE_FIND_MODULES)
+foreach(module_name FindSodium.cmake FindZstd.cmake)
+  unset(module_path)
+  foreach(module_dir IN LISTS CMAKE_MODULE_PATH)
+    if(EXISTS "${module_dir}/${module_name}")
+      set(module_path "${module_dir}/${module_name}")
+      break()
+    endif()
+  endforeach()
+  if(NOT module_path)
+    message(FATAL_ERROR "Unable to locate ${module_name} for the installed fizz package")
+  endif()
+  list(APPEND FIZZ_PACKAGE_FIND_MODULES "${module_path}")
+endforeach()
+
 configure_package_config_file(
   cmake/fizz-config.cmake.in
   fizz-config.cmake
@@ -330,8 +348,16 @@ configure_package_config_file(
     INCLUDE_INSTALL_DIR
     CMAKE_INSTALL_DIR
 )
+write_basic_package_version_file(
+  fizz-config-version.cmake
+  VERSION ${PACKAGE_VERSION}
+  COMPATIBILITY SameMajorVersion
+)
 install(
-  FILES ${CMAKE_CURRENT_BINARY_DIR}/fizz-config.cmake
+  FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/fizz-config.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/fizz-config-version.cmake
+    ${FIZZ_PACKAGE_FIND_MODULES}
   DESTINATION ${CMAKE_INSTALL_DIR}
 )
 install(EXPORT fizz-exports
